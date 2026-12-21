@@ -12,7 +12,7 @@ class Settings:
     
     @property
     def GROQ_API_KEY(self) -> str:
-        return os.getenv("GROQ_API_KEY", "") or os.getenv("VITE_GROQ_API_KEY", "")
+        return os.getenv("GROQ_API_KEY", "")
         
     VISION_MODEL: str = os.getenv("VISION_MODEL", "qwen/qwen3.8-27b")
     VISION_FALLBACK_MODEL: str = os.getenv("VISION_FALLBACK_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")

@@ -56,3 +56,11 @@ jobs:
       - name: Run TypeScript Verification & Vite Build
         working-directory: ./frontend
         run: npm run build
+
+      - name: Check that no Groq key is in the bundle
+        working-directory: ./frontend
+        run: |
+          if grep -rqE 'gsk_[A-Za-z0-9]{20,}' dist; then
+            echo "A Groq API key was found in the built bundle."
+            exit 1
+          fi
