@@ -15,7 +15,7 @@ class Settings:
         return os.getenv("GROQ_API_KEY", "")
         
     VISION_MODEL: str = os.getenv("VISION_MODEL", "qwen/qwen3.8-27b")
-    VISION_FALLBACK_MODEL: str = os.getenv("VISION_FALLBACK_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
+    VISION_FALLBACK_MODEL: str = os.getenv("VISION_FALLBACK_MODEL", "qwen/qwen3.8-27b")
     REASONING_MODEL: str = os.getenv("REASONING_MODEL", "openai/gpt-oss-120b")
     REASONING_FAST_MODEL: str = os.getenv("REASONING_FAST_MODEL", "openai/gpt-oss-20b")
     WHISPER_MODEL: str = os.getenv("WHISPER_MODEL", "whisper-large-v3")

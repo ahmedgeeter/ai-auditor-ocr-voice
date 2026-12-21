@@ -84,7 +84,7 @@ flowchart TB
 ### 🛡️ Multi-Model Fallback
 * **Models** (all on Groq, configurable by environment variable):
   * **Voice Dialogue / Suggestions**: `openai/gpt-oss-20b` (fallback: `openai/gpt-oss-120b`)
-  * **Document Audit (PDF text and images)**: `qwen/qwen3.8-27b` (fallback: `meta-llama/llama-4-scout-17b-16e-instruct`)
+  * **Document Audit (PDF text and images)**: `qwen/qwen3.8-27b` (retried once if a call fails)
 * **Fault-Tolerant Engine**: If any model experiences rate-limiting (429) or catalog rotation (404), the backend tries the next candidate model.
 
 ### 📄 True Multi-Page Document Ingestion
