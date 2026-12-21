@@ -1,4 +1,4 @@
-# Meridian | Enterprise Autonomous Document Intelligence & Neural Voice Auditing Platform
+# Meridian | Document Intelligence & Voice Assistant
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Vercel-black?style=for-the-badge&logo=vercel&logoColor=white)](https://ai-auditor-ocr-voice.vercel.app)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
@@ -16,15 +16,15 @@
 
 ## Executive Overview
 
-**Meridian** is a production-grade, enterprise-scale **Multimodal Document Intelligence and Real-Time Vocal Auditing System**. Architected for high-assurance corporate compliance, automated fraud detection, and talent intelligence, Meridian extracts structured data from complex multi-page documents (invoices, contracts, government IDs, bank statements, resumes) using vision models, validates them against strict **Pydantic v2 schemas**, and powers sub-second vocal inquiries in **Modern Standard Arabic and English** with intelligent **Voice Activity Detection (VAD)**.
+**Meridian** is an independent project that audits documents with vision and language models. It extracts structured data from invoices, contracts, IDs, bank statements and resumes, validates it against **Pydantic v2 schemas**, and answers spoken questions about the document in **Arabic and English**, using browser-side **Voice Activity Detection (VAD)**. It is a demo: it has no user accounts, and its output needs human review.
 
 ---
 
 ## 1. System Architecture
 
-Meridian features a **Dual-Mode High-Availability Architecture**:
+The same FastAPI backend runs in two ways:
 1. **Dedicated Enterprise Microservices**: Asynchronous FastAPI edge gateway with sliding-window rate limiting, magic-byte MIME validation, and Docker containerization.
-2. **Serverless Edge & Client Fallback**: Resilient, zero-latency inference engine capable of running seamlessly in serverless cloud environments (Vercel) with automatic multi-model failover.
+2. **Vercel**: the backend runs as a Python serverless function on the same origin as the frontend (`/api`).
 
 ```mermaid
 flowchart TB
@@ -33,7 +33,7 @@ flowchart TB
         VoiceHub["Neural Voice Assistant & JellyOrb"]
         VAD["Web Audio API Voice Activity Detector (3s Silence Sensor)"]
         PDFRenderer["Multi-Page Canvas Pagination (pdfjs-dist)"]
-        APIClient["Resilient API Client with Fallback (lib/api.ts)"]
+        APIClient["API Client (lib/api.ts)"]
     end
 
     subgraph Gateway["Secure Edge Gateway (FastAPI 3.11 / Vercel Serverless)"]
@@ -81,39 +81,25 @@ flowchart TB
 * **3-Second Auto-Send Sensor**: Once the user begins speaking, if 3 continuous seconds of silence are detected, the system automatically finalizes the audio, stops recording tracks, and dispatches the query to the AI reasoning engine.
 * **Interactive Live Countdown**: Renders a real-time amber visual pulse (`3s... 2s... 1s`) informing the user of the impending dispatch, resetting instantly if speech resumes.
 
-### 🛡️ Multi-Model Dynamic Fallback & Zero Decommissioning Downtime
-* **Catalog Migration**: Seamlessly transitioned to the latest Groq open-weight inference models:
-  * **Deep Reasoning / PDF Ingestion**: `openai/gpt-oss-120b` (fallback: `openai/gpt-oss-20b`)
-  * **Voice Dialogue / Suggestions**: `openai/gpt-oss-20b` (~800 tokens/sec, low TTFT)
-  * **Multimodal Document Vision**: `qwen/qwen3.8-27b` (fallback: `meta-llama/llama-4-scout-17b-16e-instruct`)
-* **Fault-Tolerant Engine**: If any model experiences rate-limiting (429) or catalog rotation (404), the client and backend automatically fallback to the next candidate model without dropping user requests.
+### 🛡️ Multi-Model Fallback
+* **Models** (all on Groq, configurable by environment variable):
+  * **Voice Dialogue / Suggestions**: `openai/gpt-oss-20b` (fallback: `openai/gpt-oss-120b`)
+  * **Document Audit (PDF text and images)**: `qwen/qwen3.8-27b` (retried once if a call fails)
+* **Fault-Tolerant Engine**: If any model experiences rate-limiting (429) or catalog rotation (404), the backend tries the next candidate model.
 
 ### 📄 True Multi-Page Document Ingestion
-* **Full-Document Text & Vector Ingestion**: Replaced single-page canvas extraction with full-text digital layout extraction across all pages of PDF documents using `pypdf`.
+* **Full-Document Text & Vector Ingestion**: Replaced single-page canvas extraction with full-text digital layout extraction across all pages of PDF documents using `pypdf` (the first 8,000 characters go to the model).
 * **Multi-Page Pagination UI**: Integrated interactive multi-page navigation (`Page X of Y` with Previous / Next controls) directly inside the document workspace.
 
 ### 🔒 Enterprise Security & Defenses
-* **Zero Client Secret Exposure**: All inference paths in production route through authenticated backend gateways or controlled environment variables.
+* **Server-side keys**: the browser only calls `/api`. `GROQ_API_KEY` is read by the backend, and CI fails if a Groq key appears in the built bundle.
 * **Magic-Byte MIME Verification**: Prevents file-extension spoofing by inspecting binary magic signatures (`%PDF-`, `\xFF\xD8\xFF`, `\x89PNG`, `RIFF/WEBP`).
 * **Sliding-Window Rate Limiting**: In-memory IP-based rate limiter enforcing 60 requests/minute per client.
-* **Strict Payload Bounds**: Enforced 25MB maximum upload limits across all ingest pipelines.
+* **Strict Payload Bounds**: 25MB upload limit in the backend. On Vercel, the browser sends files over 4MB as an image of the first page, because Vercel caps request bodies at 4.5MB.
 
 ---
 
-## 3. Performance & Benchmark Metrics
-
-| Metric | Measured Value | Standard LLM Baseline | Improvement Factor |
-| :--- | :--- | :--- | :--- |
-| **Time-to-First-Token (TTFT)** | **~210 ms** | 1,800 ms | **8.5x faster** |
-| **Multi-Page Audit Ingestion** | **1.62 s** | 6.50 s | **4.0x faster** |
-| **Whisper-Large-V3 Transcription** | **~340 ms** | 1,450 ms | **4.2x faster** |
-| **VAD Silence Dispatch Latency** | **3.0 s ± 50ms** | Manual Click Only | **Autonomous** |
-| **Schema Validation Reliability** | **99.9%** | 82.4% (Raw JSON) | **+17.5% precision** |
-| **Client Secrets Exposed** | **0 (Zero-Trust)** | Often leaked in client | **100% Secure** |
-
----
-
-## 4. API Endpoints Reference
+## 3. API Endpoints Reference
 
 Interactive OpenAPI documentation is automatically served at `/docs` (Swagger UI) and `/redoc`.
 
@@ -128,7 +114,7 @@ Interactive OpenAPI documentation is automatically served at `/docs` (Swagger UI
 
 ---
 
-## 5. Automated Test Suite (15 Tests Passing)
+## 4. Automated Test Suite (15 Tests Passing)
 
 The backend features a robust automated test suite built with **Pytest** and **HTTPX**:
 
@@ -162,7 +148,7 @@ backend/tests/test_voice.py::test_voice_transcribe_mocked PASSED         [100%]
 
 ---
 
-## 6. Deployment & Quickstart
+## 5. Deployment & Quickstart
 
 ### Option 1: Docker Compose (Full-Stack Microservices)
 
@@ -205,7 +191,7 @@ Open `http://localhost:5173`.
 
 ---
 
-## 7. Technology Stack
+## 6. Technology Stack
 
 * **Backend**: FastAPI, Python 3.11, Uvicorn, Pydantic v2, PyPDF, Pillow, HTTPX.
 * **Frontend**: React 18, TypeScript, Vite, Tailwind CSS v3.4, pdfjs-dist.
