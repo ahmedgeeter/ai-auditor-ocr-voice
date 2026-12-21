@@ -1,19 +1,19 @@
 import { useState, useEffect } from 'react';
 import Auditor from './components/auditor/Auditor';
 import Voice from './components/voice/Voice';
+import { loadHistory, saveReport } from './lib/history';
 
 function App() {
   const [activeTab, setActiveTab] = useState<'audit' | 'voice'>('audit');
   const [lastAuditContext, setLastAuditContext] = useState<string>('');
   const [auditDone, setAuditDone] = useState(false);
   const [isDark, setIsDark] = useState(() => {
-    const saved = localStorage.getItem('darkMode');
-    return saved ? JSON.parse(saved) : false;
+    return localStorage.getItem('darkMode') === 'true';
   });
 
   // Persist dark mode
   useEffect(() => {
-    localStorage.setItem('darkMode', JSON.stringify(isDark));
+    localStorage.setItem('darkMode', String(isDark));
     if (isDark) {
       document.documentElement.classList.add('dark');
     } else {
@@ -22,15 +22,10 @@ function App() {
   }, [isDark]);
 
   useEffect(() => {
-    try {
-      const history = JSON.parse(localStorage.getItem('auditHistory') || '[]');
-      const latestReport = history?.[0]?.report;
-      if (latestReport) {
-        setLastAuditContext(JSON.stringify(latestReport));
-        setAuditDone(true);
-      }
-    } catch {
-      // ignore corrupted local storage
+    const latestReport = loadHistory()[0]?.report;
+    if (latestReport) {
+      setLastAuditContext(JSON.stringify(latestReport));
+      setAuditDone(true);
     }
   }, []);
 
@@ -117,14 +112,7 @@ function App() {
             onAuditSuccess={(report) => {
               setLastAuditContext(JSON.stringify(report));
               setAuditDone(true);
-              // Auto-save to localStorage
-              const history = JSON.parse(localStorage.getItem('auditHistory') || '[]');
-              const reportFingerprint = JSON.stringify(report);
-              const alreadyFirst = history[0]?.report && JSON.stringify(history[0].report) === reportFingerprint;
-              if (!alreadyFirst) {
-                history.unshift({ id: Date.now(), date: new Date().toISOString(), report });
-                localStorage.setItem('auditHistory', JSON.stringify(history.slice(0, 10)));
-              }
+              saveReport(report);
             }}
             onExport={exportResults}
           />
@@ -134,9 +122,6 @@ function App() {
           <Voice
             context={lastAuditContext}
             isDark={isDark}
-            onVoiceSuccess={(input, output) => {
-              console.log('Voice interaction:', input, output);
-            }}
           />
         )}
 

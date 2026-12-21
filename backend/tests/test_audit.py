@@ -2,10 +2,12 @@ import io
 import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.main import app
-from app.schemas.document import DocumentReport, ExtractedField, AnomalyItem
+from app.schemas.document import DocumentReport
 from app.services.document_service import document_service
 
 client = TestClient(app)
@@ -145,3 +147,48 @@ def test_parse_and_validate_markdown_cleanup():
     parsed = document_service._parse_and_validate(markdown_wrapped_json)
     assert parsed.document_type == "Certificate"
     assert parsed.confidence == 0.92
+
+
+def test_unreadable_model_reply_is_an_error_not_a_report():
+    for reply in ("", "Sorry, I cannot help.", '{"document_type": "Invoice"', "[]"):
+        with pytest.raises(HTTPException) as err:
+            document_service._parse_and_validate(reply)
+        assert err.value.status_code == 502
+
+
+def test_reply_with_loose_values_is_normalized():
+    report = document_service._parse_and_validate("""<think>{"draft": 1}</think>
+    {
+        "document_type": "Invoice",
+        "confidence": 95,
+        "extracted_fields": {"total": 120.5, "items": {"value": ["a", "b"], "confidence": "high"}},
+        "anomalies": [{"type": "Risk", "description": "Tax is missing", "severity": "Critical"}],
+        "document_specific_analysis": {"verification_status": "unclear"},
+        "detected_entities": null
+    }""")
+    assert report.confidence == 0.95
+    assert report.extracted_fields["total"].value == 120.5
+    assert report.extracted_fields["items"].value == '["a", "b"]'
+    assert report.extracted_fields["items"].confidence == 0.0
+    assert report.anomalies[0].severity == "high"
+    assert report.document_specific_analysis.verification_status == "partial"
+
+
+def test_a_report_without_a_status_is_not_verified():
+    report = document_service._parse_and_validate('{"document_type": "Invoice"}')
+    assert report.document_specific_analysis.verification_status == "partial"
+    assert report.confidence == 0.0
+
+
+async def test_pdf_images_keep_their_real_type():
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 40), "red").save(buffer, format="PDF")
+    text, images, pages = await document_service.extract_pdf_data(buffer.getvalue())
+    assert pages == 1 and text == ""
+    assert images and images[0].startswith("data:image/jpeg;base64,")
+
+
+async def test_broken_pdf_gives_a_clear_error():
+    with pytest.raises(HTTPException) as err:
+        await document_service.extract_pdf_data(b"%PDF-1.4 broken")
+    assert err.value.status_code == 400

@@ -10,16 +10,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "browserslist": "^4.28.2",
-    "caniuse-lite": "^1.0.30001784",
-    "clsx": "^2.1.1",
-    "framer-motion": "^11.11.1",
-    "lucide-react": "^0.446.0",
     "pdfjs-dist": "^4.6.82",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "tailwind-merge": "^2.5.2",
-    "zod": "^3.23.8"
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.11.1",

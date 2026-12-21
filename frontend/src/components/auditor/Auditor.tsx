@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { auditDocument } from '../../lib/api';
+import { loadHistory } from '../../lib/history';
 import { pdfPageToBase64, getPdfPageCount } from '../../lib/pdf';
 
 interface AuditorProps {
@@ -63,13 +64,22 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
 
   // Load history on mount
   useEffect(() => {
-    const saved = localStorage.getItem('auditHistory');
-    if (saved) setHistory(JSON.parse(saved).slice(0, 5));
+    setHistory(loadHistory().slice(0, 5));
   }, []);
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
-    if (!selectedFile) return;
+    e.target.value = ''; // choosing the same file again must fire a change event
+    if (selectedFile) openFile(selectedFile);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const droppedFile = e.dataTransfer.files?.[0];
+    if (droppedFile) openFile(droppedFile);
+  };
+
+  const openFile = async (selectedFile: File) => {
 
     setFile(selectedFile);
     setReport(null);
@@ -118,7 +128,6 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
       setActiveTab('fields');
       onAuditSuccess?.(parsed);
     } catch (err: any) {
-      console.error('Audit error:', err);
       setError(err?.message || 'Analysis failed. Please try again.');
     } finally {
       setLoading(false);
@@ -163,7 +172,6 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
       noAnalysisYet: 'No analysis yet',
       noAnalysisHint: 'Upload a document and click Analyze with AI',
       analysisFailed: 'Analysis failed',
-      analysisFailedHint: 'Please check your file and try again',
       tryAgain: 'Try again',
       fieldsRead: 'Fields Read',
       fieldsReadSub: 'visible extracted values',
@@ -171,8 +179,6 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
       anomaliesClean: 'Clean',
       anomaliesCleanSub: 'no issues found',
       anomaliesFlaggedSub: 'needs review',
-      accuracy: 'AI Accuracy',
-      accuracySub: 'reading confidence',
       aiSummary: 'AI Summary',
       extractedFields: 'Extracted Fields',
       insights: 'Insights & Tips',
@@ -180,10 +186,10 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
       entities: 'Entities',
       noInsights: 'No insights available.',
       noEntities: 'No entities detected.',
-      noAnomalies: 'No anomalies detected. Document looks clean.',
+      noAnomalies: 'No anomalies detected.',
       aiBusyTitle: 'AI is analyzing...',
       aiBusySub: 'Detecting type · Extracting fields · Verifying',
-      verifiedMsg: 'This document appears authentic and all fields are consistent.',
+      verifiedMsg: 'The AI found no inconsistencies. This does not prove that the document is genuine.',
       suspiciousMsg: 'AI detected inconsistencies. Manual review is recommended.',
       genericMsg: 'AI successfully read and extracted the document content.'
     },
@@ -204,7 +210,6 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
       noAnalysisYet: 'لا يوجد تحليل بعد',
       noAnalysisHint: 'ارفع مستنداً ثم اضغط تحليل بالذكاء الاصطناعي',
       analysisFailed: 'فشل التحليل',
-      analysisFailedHint: 'يرجى مراجعة الملف ثم المحاولة مرة أخرى',
       tryAgain: 'إعادة المحاولة',
       fieldsRead: 'الحقول المقروءة',
       fieldsReadSub: 'قيم مرئية مستخرجة',
@@ -212,8 +217,6 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
       anomaliesClean: 'سليم',
       anomaliesCleanSub: 'لا توجد مشكلات',
       anomaliesFlaggedSub: 'تحتاج مراجعة',
-      accuracy: 'دقة الذكاء الاصطناعي',
-      accuracySub: 'ثقة القراءة',
       aiSummary: 'ملخص التحليل',
       extractedFields: 'الحقول المستخرجة',
       insights: 'الملاحظات والتوصيات',
@@ -221,10 +224,10 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
       entities: 'الكيانات',
       noInsights: 'لا توجد ملاحظات متاحة.',
       noEntities: 'لا توجد كيانات مكتشفة.',
-      noAnomalies: 'لا توجد مشكلات. المستند يبدو سليماً.',
+      noAnomalies: 'لم يتم رصد مشكلات.',
       aiBusyTitle: 'جاري التحليل بالذكاء الاصطناعي...',
       aiBusySub: 'تحديد النوع · استخراج الحقول · التحقق',
-      verifiedMsg: 'يبدو أن المستند صحيح وكل الحقول متسقة.',
+      verifiedMsg: 'لم يجد الذكاء الاصطناعي أي تعارض، وهذا لا يثبت أن المستند أصلي.',
       suspiciousMsg: 'تم رصد تعارضات. يوصى بالمراجعة اليدوية.',
       genericMsg: 'تمت قراءة المستند واستخراج البيانات بنجاح.'
     }
@@ -326,10 +329,10 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
               )}
 
               {!preview ? (
-                <label className={`block cursor-pointer rounded-xl border-2 border-dashed transition-all ${
+                <label onDragOver={(e) => e.preventDefault()} onDrop={handleDrop} className={`block cursor-pointer rounded-xl border-2 border-dashed transition-all ${
                   isDark ? 'border-slate-600 bg-slate-800/50 hover:border-indigo-500' : 'border-slate-200 bg-slate-50 hover:border-indigo-400'
                 }`}>
-                  <input type="file" className="hidden" onChange={handleFileUpload} accept="image/*,application/pdf" />
+                  <input type="file" className="hidden" onChange={handleFileUpload} accept="image/jpeg,image/png,image/webp,application/pdf" />
                   <div className="h-72 flex flex-col items-center justify-center px-6 text-center">
                     <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 ${isDark ? 'bg-slate-700' : 'bg-white'} shadow-sm`}>
                       <svg className="w-7 h-7 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -400,7 +403,7 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
                     </div>
 
                     <label className="block">
-                      <input type="file" className="hidden" onChange={handleFileUpload} accept="image/*,application/pdf" />
+                      <input type="file" className="hidden" onChange={handleFileUpload} accept="image/jpeg,image/png,image/webp,application/pdf" />
                       <span className={`w-full inline-flex justify-center px-3 py-2 text-sm font-medium rounded-lg border cursor-pointer ${theme.border} ${theme.textSecondary} ${isDark ? 'hover:bg-slate-700' : 'hover:bg-slate-100'}`}>
                         {copy.change}
                       </span>
@@ -472,7 +475,7 @@ export default function Auditor({ isDark = false, onAuditSuccess, onExport }: Au
               {error && !loading && (
                 <div className="h-[300px] flex flex-col items-center justify-center text-center gap-3">
                   <p className="text-sm font-semibold text-red-600">{copy.analysisFailed}</p>
-                  <p className={`text-xs ${theme.textMuted}`}>{copy.analysisFailedHint}</p>
+                  <p className={`text-xs ${theme.textMuted}`}>{error}</p>
                   <button onClick={runAudit} className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700">
                     {copy.tryAgain}
                   </button>

@@ -1,6 +1,5 @@
 import asyncio
 import io
-import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
@@ -9,7 +8,6 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.core.security import rate_limiter
 from app.services.voice_service import voice_service
-from app.services.document_service import document_service
 
 client = TestClient(app)
 
