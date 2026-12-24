@@ -26,6 +26,11 @@ class SlidingWindowRateLimiter:
             cutoff = now - self.window
             timestamps = [t for t in self._history[client_ip] if t > cutoff]
             self._history[client_ip] = timestamps
+            # Forget clients that have gone quiet, so the table cannot grow for ever.
+            if len(self._history) > 10_000:
+                for ip in [ip for ip, seen in self._history.items() if not seen or seen[-1] <= cutoff]:
+                    if ip != client_ip:
+                        del self._history[ip]
 
             if len(timestamps) >= self.rpm:
                 oldest = timestamps[0]

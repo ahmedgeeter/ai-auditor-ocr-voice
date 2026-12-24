@@ -4,7 +4,6 @@ import { getIntelligentResponse, transcribeAudio, generateSuggestions } from '..
 interface VoiceProps {
   context?: string;
   isDark?: boolean;
-  onVoiceSuccess?: (input: string, output: string) => void;
 }
 
 type VoiceState = 'idle' | 'recording' | 'transcribing' | 'thinking' | 'speaking';
@@ -17,13 +16,12 @@ interface ChatMsg {
 
 const isArabicText = (text: string) => {
   if (!text?.trim()) return false;
-  const arabicMatches = text.match(/[\u0600-\u06FF]/g) || [];
-  return arabicMatches.length >= Math.max(8, Math.floor(text.length * 0.15));
+  const arabicLetters = text.match(/[\u0600-\u06FF]/g)?.length ?? 0;
+  const latinLetters = text.match(/[A-Za-z]/g)?.length ?? 0;
+  return arabicLetters > latinLetters;
 };
 
-const hasLatinText = (text: string) => /[A-Za-z]/.test(text || '');
-
-export default function Voice({ context, isDark = false, onVoiceSuccess }: VoiceProps) {
+export default function Voice({ context, isDark = false }: VoiceProps) {
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [uiLang, setUiLang] = useState<'en' | 'ar'>('en');
   const [liveTranscript, setLiveTranscript] = useState('');
@@ -41,7 +39,9 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
   const mediaRec = useRef<MediaRecorder | null>(null);
   const audioChunks = useRef<Blob[]>([]);
   const recognitionRef = useRef<any>(null);
+  const usingRecognition = useRef(false);
   const finalTextRef = useRef('');
+  const messageId = useRef(0);
   const recordingId = useRef(0);
   const stopReasonRef = useRef<'send' | 'cancel' | null>(null);
   const chatHistoryRef = useRef<{ role: 'user' | 'assistant'; content: string }[]>([]);
@@ -150,7 +150,9 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
       );
       return;
     }
-    generateSuggestions(context, uiLang).then(s => setSuggestions(s));
+    let current = true;
+    generateSuggestions(context, uiLang).then(s => { if (current) setSuggestions(s); });
+    return () => { current = false; };
   }, [context, uiLang]);
 
   const getPreferredVoice = useCallback((lang: 'en' | 'ar') => {
@@ -224,7 +226,7 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
 
   const addMsg = (role: 'user' | 'assistant', content: string) => {
     const msg: ChatMsg = { 
-      id: Date.now(), 
+      id: ++messageId.current, 
       role, 
       content, 
       ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
@@ -240,27 +242,19 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
     setVoiceState('thinking');
     try {
       const history = chatHistoryRef.current.slice(-10);
-      let aiResponseRaw = await getIntelligentResponse(text, context, history.slice(0, -1), uiLang);
-      if (uiLang === 'ar' && (!isArabicText(aiResponseRaw) || hasLatinText(aiResponseRaw))) {
-        aiResponseRaw = await getIntelligentResponse(`جاوب بالعربية فقط: ${text}`, context, history.slice(0, -1), 'ar');
+      let aiResponse = await getIntelligentResponse(text, context, history.slice(0, -1), uiLang);
+      if (uiLang === 'ar' && !isArabicText(aiResponse)) {
+        aiResponse = await getIntelligentResponse(`جاوب بالعربية فقط: ${text}`, context, history.slice(0, -1), 'ar');
       }
-      const cleanedArabic = uiLang === 'ar'
-        ? aiResponseRaw
-            .replace(/\s+/g, ' ')
-            .replace(/\b(assistant|ai|candidate|summary|recommendation)\b/gi, '')
-            .trim()
-        : aiResponseRaw;
-      const aiResponse = uiLang === 'ar' && cleanedArabic.length > 0 ? cleanedArabic : aiResponseRaw;
       if (id !== recordingId.current) return;
       addMsg('assistant', aiResponse);
-      onVoiceSuccess?.(text, aiResponse);
       speak(aiResponse);
     } catch (err: any) {
       if (id !== recordingId.current) return;
       setError(err.message || copy.aiRequestFailed);
       setVoiceState('idle');
     }
-  }, [context, onVoiceSuccess, speak, copy.aiRequestFailed, uiLang]);
+  }, [context, speak, copy.aiRequestFailed, uiLang]);
 
   const handleLiveEnd = useCallback((id: number) => {
     const text = finalTextRef.current.trim();
@@ -322,7 +316,7 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
     cleanupVAD();
     stopReasonRef.current = 'send'; 
     setVoiceState('transcribing');
-    if (uiLang === 'en' && recognitionRef.current) {
+    if (usingRecognition.current) {
       try { 
         recognitionRef.current.stop(); 
       } catch {
@@ -335,7 +329,7 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
         // ignore media recorder stop error
       }
     }
-  }, [cleanupVAD, uiLang]);
+  }, [cleanupVAD]);
 
   useEffect(() => {
     stopRecordingRef.current = stopRecording;
@@ -343,7 +337,14 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
 
   useEffect(() => {
     return () => {
+      // Leaving the page: drop pending replies, close the microphone, stop talking.
+      recordingId.current = -1;
       cleanupVAD();
+      if (mediaRec.current?.state === 'recording') {
+        stopReasonRef.current = 'cancel';
+        mediaRec.current.stop();
+      }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     };
   }, [cleanupVAD]);
 
@@ -462,10 +463,12 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
     setVoiceState('recording');
     
     const useBrowserRecognition = uiLang === 'en';
+    usingRecognition.current = false;
 
     if (useBrowserRecognition && recognitionRef.current) {
       try { 
         recognitionRef.current.start(); 
+        usingRecognition.current = true;
         return; 
       } catch {
         // browser speech recognition start failed, fall back to MediaRecorder
@@ -475,6 +478,10 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
     try {
       audioChunks.current = [];
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (id !== recordingId.current) { // cancelled while the permission prompt was open
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
       const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg', 'audio/wav'];
       const mime = types.find(t => MediaRecorder.isTypeSupported(t)) || 'audio/webm';
       mediaRec.current = new MediaRecorder(stream, { mimeType: mime });
@@ -565,14 +572,14 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
     cleanupVAD();
     recordingId.current = Date.now(); 
     stopReasonRef.current = 'cancel';
-    if (uiLang === 'en' && recognitionRef.current) {
+    if (usingRecognition.current) {
       try { 
         recognitionRef.current.abort(); 
       } catch {
         // ignore speech recognition abort error
       }
     }
-    if (mediaRec.current) {
+    else if (mediaRec.current) {
       try { 
         mediaRec.current.stop(); 
         mediaRec.current.stream.getTracks().forEach(t => t.stop()); 
@@ -582,8 +589,7 @@ export default function Voice({ context, isDark = false, onVoiceSuccess }: Voice
     }
     setVoiceState('idle'); 
     setLiveTranscript(''); 
-    stopReasonRef.current = null;
-  }, [cleanupVAD, uiLang]);
+  }, [cleanupVAD]);
 
   const handleTextSubmit = useCallback(() => {
     const text = textInput.trim();

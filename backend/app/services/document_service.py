@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import logging
+import re
 import time
 from typing import List, Tuple
 from fastapi import HTTPException, UploadFile
@@ -55,36 +56,39 @@ You MUST respond strictly with a valid JSON object matching this schema:
 Output ONLY valid JSON. No markdown backticks, no explanations."""
 
 
-def validate_file_content(content: bytes, filename: str) -> str:
-    """
-    Enterprise File Content & Magic Bytes Validator.
-    Strictly validates the binary headers of uploaded files to prevent
-    extension spoofing, disguised executables, and polyglot malware.
-    """
+def detect_mime_type(content: bytes) -> str:
+    """Return the MIME type from the file's first bytes; its name and header are not trusted."""
     if len(content) < 4:
         raise HTTPException(status_code=400, detail="Uploaded file is empty or corrupted.")
 
     # 1. PDF Check (%PDF-)
     if content.startswith(b"%PDF-"):
-        return "pdf"
+        return "application/pdf"
 
     # 2. JPEG Check (FF D8 FF)
     if content.startswith(b"\xFF\xD8\xFF"):
-        return "image"
+        return "image/jpeg"
 
     # 3. PNG Check (89 50 4E 47 0D 0A 1A 0A)
     if content.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image"
+        return "image/png"
 
     # 4. WEBP Check (RIFF....WEBP)
     if content.startswith(b"RIFF") and len(content) >= 12 and content[8:12] == b"WEBP":
-        return "image"
+        return "image/webp"
 
     # Any file that does not match genuine magic bytes is rejected
     raise HTTPException(
         status_code=400,
-        detail="Unsupported file format. Only valid PDF, JPEG, PNG, and WEBP files with genuine magic headers are accepted."
+        detail="Unsupported file format. Only valid PDF, JPEG, PNG, and WEBP files are accepted."
     )
+
+
+MAX_PDF_IMAGES = 2
+
+
+def _data_url(content: bytes, mime: str) -> str:
+    return f"data:{mime};base64,{base64.b64encode(content).decode('ascii')}"
 
 
 class DocumentService:
@@ -106,41 +110,40 @@ class DocumentService:
         """
         Extracts multi-page text and images from a PDF asynchronously in a background thread
         so the main event loop remains responsive for other concurrent users.
-        Returns (extracted_text, base64_images, page_count).
+        Returns (extracted_text, image_data_urls, page_count).
         """
         def _parse():
             reader = PdfReader(io.BytesIO(content))
             page_count = len(reader.pages)
             text_parts = []
-            base64_images = []
+            images = []
 
             for page_idx, page in enumerate(reader.pages):
                 page_text = page.extract_text() or ""
                 if page_text.strip():
                     text_parts.append(f"--- Page {page_idx + 1} ---\n{page_text}")
                 
-                # Extract embedded images if available (up to 3 key images)
-                if len(base64_images) < 3:
-                    for img in page.images:
-                        try:
-                            img_b64 = base64.b64encode(img.data).decode("utf-8")
-                            base64_images.append(img_b64)
-                            if len(base64_images) >= 3:
+                # A broken embedded image must not stop the audit of the text.
+                if len(images) < MAX_PDF_IMAGES:
+                    try:
+                        for img in page.images:
+                            mime = detect_mime_type(img.data)
+                            images.append(_data_url(img.data, mime))
+                            if len(images) == MAX_PDF_IMAGES:
                                 break
-                        except Exception:
-                            continue
+                    except Exception as e:
+                        logger.info("Skipped an embedded image on page %d: %s", page_idx + 1, e)
 
             full_text = "\n\n".join(text_parts)
-            return full_text, base64_images, page_count
+            return full_text, images, page_count
 
         try:
             return await asyncio.to_thread(_parse)
         except Exception as e:
             logger.error(f"PDF extraction error: {e}")
-            raise HTTPException(status_code=400, detail=f"Failed to parse PDF: {str(e)}")
+            raise HTTPException(status_code=400, detail="This PDF could not be read. It may be damaged or password-protected.")
 
     async def audit_file(self, file: UploadFile) -> AuditResponse:
-        filename = (file.filename or "").lower()
         content = await file.read()
         
         if len(content) > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
@@ -149,14 +152,14 @@ class DocumentService:
                 detail=f"File exceeds maximum allowed size of {settings.MAX_UPLOAD_SIZE_MB}MB."
             )
 
-        file_type = validate_file_content(content, filename)
+        mime = detect_mime_type(content)
         client = self._get_client()
         start_time = time.perf_counter()
         pages_count = 1
         messages_content = []
 
-        if file_type == "pdf":
-            full_text, base64_images, pages_count = await self.extract_pdf_data(content)
+        if mime == "application/pdf":
+            full_text, images, pages_count = await self.extract_pdf_data(content)
             prompt_text = f"{AUDIT_SYSTEM_PROMPT}\n\nDocument File: {file.filename} (Total Pages: {pages_count})\n"
             if full_text.strip():
                 prompt_text += f"\nExtracted Document Text:\n{full_text[:8000]}\n"
@@ -164,22 +167,17 @@ class DocumentService:
             messages_content.append({"type": "text", "text": prompt_text})
 
             # If PDF contains extracted images, pass them to the multimodal model
-            for img_b64 in base64_images[:2]:
-                messages_content.append({
-                    "type": "image_url",
-                    "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"}
-                })
+            for url in images:
+                messages_content.append({"type": "image_url", "image_url": {"url": url}})
         else:
             # Direct Image Upload
-            img_b64 = base64.b64encode(content).decode("utf-8")
             messages_content.append({
                 "type": "text",
                 "text": f"{AUDIT_SYSTEM_PROMPT}\n\nDocument File: {file.filename}"
             })
-            mime = file.content_type or "image/jpeg"
             messages_content.append({
                 "type": "image_url",
-                "image_url": {"url": f"data:{mime};base64,{img_b64}"}
+                "image_url": {"url": _data_url(content, mime)}
             })
 
         # Non-blocking Async Inference with Fallback
@@ -207,7 +205,7 @@ class DocumentService:
                 logger.error(f"Vision inference failed on all models: {fallback_err}")
                 raise HTTPException(
                     status_code=502,
-                    detail=f"Inference provider failure: {str(fallback_err)}"
+                    detail="The AI provider is not available right now. Please try again in a minute."
                 )
 
         latency_ms = (time.perf_counter() - start_time) * 1000
@@ -224,47 +222,36 @@ class DocumentService:
         )
 
     def _parse_and_validate(self, raw_content: str) -> DocumentReport:
+        """Turn the model's reply into a report, or fail: a reply we cannot read is not a result."""
+        cleaned = re.sub(r"<think>.*?</think>", "", raw_content, flags=re.DOTALL)
+        start, end = cleaned.find("{"), cleaned.rfind("}")
         try:
-            cleaned = raw_content.strip()
-            if cleaned.startswith("```json"):
-                cleaned = cleaned[7:]
-            if cleaned.startswith("```"):
-                cleaned = cleaned[3:]
-            if cleaned.endswith("```"):
-                cleaned = cleaned[:-3]
-            
-            data = json.loads(cleaned.strip())
+            data = json.loads(cleaned[start:end + 1])
+            fields = data.get("extracted_fields") or {}
+            data["extracted_fields"] = {
+                name: self._normalize_field(field) for name, field in fields.items()
+            }
+            # The model sometimes sends null for an empty list or section.
+            data = {key: value for key, value in data.items() if value is not None}
             return DocumentReport.model_validate(data)
-        except Exception as e:
-            logger.warning(f"Strict Pydantic parse encountered discrepancies: {e}. Normalizing with partial recovery...")
-            try:
-                data = json.loads(raw_content)
-                # Ensure fields conform
-                fields = {}
-                for k, v in data.get("extracted_fields", {}).items():
-                    if isinstance(v, dict):
-                        fields[k] = {
-                            "value": str(v.get("value", "")),
-                            "confidence": float(v.get("confidence", 0.8)),
-                            "category": str(v.get("category", "General"))
-                        }
-                    else:
-                        fields[k] = {"value": str(v), "confidence": 0.8, "category": "General"}
-                data["extracted_fields"] = fields
-                return DocumentReport.model_validate(data)
-            except Exception as recovery_err:
-                logger.error(f"Complete parse failure: {recovery_err}")
-                # Safe deterministic fallback
-                return DocumentReport(
-                    document_type="Document",
-                    confidence=0.5,
-                    summary="Document processed successfully, but structured fields required partial parsing.",
-                    anomalies=[{
-                        "type": "info",
-                        "description": "Output schema normalized via backend recovery layer.",
-                        "severity": "low"
-                    }]
-                )
+        except (ValueError, TypeError, AttributeError) as e:
+            logger.error("The model's reply is not a valid report: %s", type(e).__name__)
+            raise HTTPException(
+                status_code=502,
+                detail="The AI reply could not be read. Please run the analysis again."
+            )
+
+    @staticmethod
+    def _normalize_field(field) -> dict:
+        """Accept a bare value or a nested one where the schema asks for {value, confidence, category}."""
+        if not isinstance(field, dict) or "value" not in field:
+            field = {"value": field}
+        value = field["value"]
+        if value is None:
+            value = ""
+        elif not isinstance(value, (str, int, float, bool)):
+            value = json.dumps(value, ensure_ascii=False)
+        return {**{k: v for k, v in field.items() if v is not None}, "value": value}
 
 
 document_service = DocumentService()

@@ -19,7 +19,7 @@ logger = logging.getLogger("meridian_app")
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
-    description="Production-grade Multimodal Document Intelligence & Neural Voice Auditing Platform.",
+    description="Audits documents with vision and language models, and answers questions about them.",
     docs_url="/docs",
     redoc_url="/redoc"
 )
