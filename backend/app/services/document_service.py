@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import time
+from datetime import datetime, timezone
 from typing import List, Tuple
 from fastapi import HTTPException, UploadFile
 from groq import AsyncGroq
@@ -54,6 +55,13 @@ You MUST respond strictly with a valid JSON object matching this schema:
   "summary": "string"
 }
 Output ONLY valid JSON. No markdown backticks, no explanations."""
+
+
+def audit_prompt() -> str:
+    """The model does not know the date, and without it reports recent documents as future-dated."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    return f"{AUDIT_SYSTEM_PROMPT}\n\nToday's date is {today}."
+
 
 
 def detect_mime_type(content: bytes) -> str:
@@ -160,7 +168,7 @@ class DocumentService:
 
         if mime == "application/pdf":
             full_text, images, pages_count = await self.extract_pdf_data(content)
-            prompt_text = f"{AUDIT_SYSTEM_PROMPT}\n\nDocument File: {file.filename} (Total Pages: {pages_count})\n"
+            prompt_text = f"{audit_prompt()}\n\nDocument File: {file.filename} (Total Pages: {pages_count})\n"
             if full_text.strip():
                 prompt_text += f"\nExtracted Document Text:\n{full_text[:8000]}\n"
             
@@ -173,7 +181,7 @@ class DocumentService:
             # Direct Image Upload
             messages_content.append({
                 "type": "text",
-                "text": f"{AUDIT_SYSTEM_PROMPT}\n\nDocument File: {file.filename}"
+                "text": f"{audit_prompt()}\n\nDocument File: {file.filename}"
             })
             messages_content.append({
                 "type": "image_url",
