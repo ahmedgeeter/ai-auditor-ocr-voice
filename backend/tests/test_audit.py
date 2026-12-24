@@ -1,5 +1,6 @@
 import io
 import json
+from datetime import datetime, timezone
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import HTTPException
@@ -8,7 +9,7 @@ from PIL import Image
 
 from app.main import app
 from app.schemas.document import DocumentReport
-from app.services.document_service import document_service
+from app.services.document_service import audit_prompt, document_service
 
 client = TestClient(app)
 
@@ -19,7 +20,7 @@ def test_root_endpoint():
     data = response.json()
     assert "service" in data
     assert data["service"] == "Meridian Document Intelligence API"
-    # Verify Enterprise Security Headers
+    # Verify security headers
     assert response.headers.get("x-content-type-options") == "nosniff"
     assert response.headers.get("x-frame-options") == "DENY"
 
@@ -192,3 +193,7 @@ async def test_broken_pdf_gives_a_clear_error():
     with pytest.raises(HTTPException) as err:
         await document_service.extract_pdf_data(b"%PDF-1.4 broken")
     assert err.value.status_code == 400
+
+
+def test_audit_prompt_gives_the_current_date():
+    assert datetime.now(timezone.utc).date().isoformat() in audit_prompt()
