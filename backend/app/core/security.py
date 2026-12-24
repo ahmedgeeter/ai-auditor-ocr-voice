@@ -51,7 +51,7 @@ rate_limiter = SlidingWindowRateLimiter(requests_per_minute=settings.RATE_LIMIT_
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """
-    Injects enterprise security headers into all responses:
+    Injects security headers into all responses:
     - X-Content-Type-Options: nosniff
     - X-Frame-Options: DENY (anti-clickjacking)
     - X-XSS-Protection: 1; mode=block

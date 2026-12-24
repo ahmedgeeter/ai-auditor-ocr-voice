@@ -15,7 +15,7 @@ from app.schemas.document import AuditResponse, DocumentReport
 
 logger = logging.getLogger("document_service")
 
-AUDIT_SYSTEM_PROMPT = """You are an Enterprise Document Intelligence & Forensic Auditor AI.
+AUDIT_SYSTEM_PROMPT = """You are a document auditor.
 Analyze the provided document (both visual layout and extracted text across all pages).
 
 Extraction Objectives:
@@ -23,7 +23,7 @@ Extraction Objectives:
 2. Extract all key operational fields into a structured key-value mapping with confidence scores (0.0 to 1.0) and categories.
 3. Extract detected named entities (organizations, personal names, dates, financial amounts, legal jurisdictions).
 4. Run anomaly and risk detection: flag missing required clauses, expired dates, arithmetic mismatches (e.g. tax + subtotal != total), or questionable formatting.
-5. Provide high-level forensic insights, verification status ("verified", "partial", "suspicious", "failed"), and clear recommendations for human reviewers.
+5. Provide high-level insights, verification status ("verified", "partial", "suspicious", "failed"), and clear recommendations for human reviewers.
 6. Provide an executive summary of the document.
 
 You MUST respond strictly with a valid JSON object matching this schema:

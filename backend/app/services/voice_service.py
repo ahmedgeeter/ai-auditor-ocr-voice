@@ -83,7 +83,7 @@ class VoiceService:
         )
 
         base_system_prompt = (
-            "You are Meridian, an elite Forensic Document Intelligence Assistant. "
+            "You are Meridian, a document assistant. "
             "Your objective is to provide high-precision answers based on the audited document. "
             "Be direct, highly factual, and concise (2-4 complete sentences). Flag any risks proactively.\n"
             f"{lang_instruction}"

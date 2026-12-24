@@ -40,7 +40,7 @@ async def audit_document(file: UploadFile = File(...)):
     """
     Multimodal Document Audit endpoint.
     Accepts PDF or Image (JPEG/PNG/WEBP), extracts full-page layout,
-    performs AI forensic extraction, anomaly detection, and schema validation.
+    performs AI extraction, anomaly detection, and schema validation.
     """
     return await document_service.audit_file(file)
 
