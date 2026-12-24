@@ -24,7 +24,7 @@ app = FastAPI(
     redoc_url="/redoc"
 )
 
-# 1. Enterprise Security Headers
+# 1. Security headers
 app.add_middleware(SecurityHeadersMiddleware)
 
 # 2. Sliding Window Rate Limiting (DDoS & Quota Exhaustion Protection)
